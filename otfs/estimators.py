@@ -91,3 +91,34 @@ def conventional_estimate(Yt, xp, sigma2=None):
 def nmse(g, g_hat):
     """Normalised mean squared error of the channel matrix."""
     return np.sum(np.abs(g - g_hat) ** 2) / np.sum(np.abs(g) ** 2)
+
+
+# ---------------------------------------------------------------------------
+# OMP baseline [10]: greedy search over a delay x Doppler dictionary of pilot responses
+# ---------------------------------------------------------------------------
+def omp_dictionary(xp, kmax, step):
+    """Dictionary (40, atoms): noiseless pilot rows for every delay 0..LM and Doppler on a grid of `step`."""
+    ks = np.arange(-np.ceil(kmax / step) * step, kmax + 1e-9, step)    # Doppler grid
+    K, Lg = np.meshgrid(ks, np.arange(LM + 1))
+    K, Lg = K.ravel(), Lg.ravel()
+    return pilot_response(K, Lg, xp).T, K, Lg
+
+
+def omp_estimate(Y, D, K, Lg, P=2):
+    """Pick P atoms one by one (largest correlation with the residual), refit gains by least squares."""
+    y = Y[:, LP:, :].reshape(Y.shape[0], -1)                            # received pilot rows (B, 40)
+    B = len(y)
+    Dn = D / np.linalg.norm(D, axis=0)                                  # unit-norm atoms
+    sel = np.zeros((B, P), int)
+    h = np.zeros((B, P), complex)
+    r = y.copy()
+    for p in range(P):
+        c = np.abs(r @ Dn.conj())                                       # correlation with every atom
+        for q in range(p):
+            c[np.arange(B), sel[:, q]] = 0                              # don't pick an atom twice
+        sel[:, p] = np.argmax(c, 1)
+        A = D[:, sel[:, :p + 1]].transpose(1, 0, 2)                     # chosen atoms (B, 40, p+1)
+        AH = A.conj().transpose(0, 2, 1)
+        h[:, :p + 1] = np.linalg.solve(AH @ A + 1e-9 * np.eye(p + 1), AH @ y[..., None])[..., 0]
+        r = y - (A @ h[:, :p + 1, None])[..., 0]                         # new residual
+    return dict(h=h, k=K[sel], l=Lg[sel])

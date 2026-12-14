@@ -19,6 +19,7 @@ LZP = 2 * LM + 1            # zero-padding (guard) rows = 9
 MD = M - LZP                # data rows 0..54
 LP = M - 1 - LM             # pilot delay row = 59
 KP = N // 2                 # pilot Doppler column = 4
+KP2 = 0                     # second pilot column for the two-pilot setup (not given in the paper; N/2 away from KP)
 
 # Step 4: modulation (4-QAM, unit energy, Gray mapped)
 QAM = np.array([1 + 1j, 1 - 1j, -1 + 1j, -1 - 1j]) / np.sqrt(2)
@@ -26,3 +27,6 @@ QAM = np.array([1 + 1j, 1 - 1j, -1 + 1j, -1 - 1j]) / np.sqrt(2)
 # Step 5: DNN training
 TRAIN_SNR_DB = 10           # paper: best training SNR = 10 dB
 HIDDEN = (256, 128)         # Q1, Q2 (Fig. 3)
+
+# Step 6: OMP baseline [10]
+OMP_DOPPLER_STEP = 1 / 8    # Doppler grid of the OMP dictionary, in Doppler bins (not given in the paper)

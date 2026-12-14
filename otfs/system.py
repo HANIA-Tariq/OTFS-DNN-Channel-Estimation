@@ -1,15 +1,25 @@
 """ZP-OTFS transmitter, channel and receiver (rectangular pulses), batched over B frames."""
 import numpy as np
-from .config import M, N, MN, L, MD, LP, KP, QAM
+from .config import M, N, MN, L, MD, LP, KP, KP2, QAM
 from .channel import channel_matrix
 
 
-def make_frames(B, rng, xp):
-    """Delay-Doppler grid of Fig. 2: 4-QAM data in rows 0..MD-1, one pilot at (LP, KP)."""
-    idx = rng.integers(0, 4, (B, MD, N))       # random symbol indices
+def make_frames(B, rng, xp, layout="embedded"):
+    """Delay-Doppler grid. Returns the frame X (B, M, N) and the data symbol indices.
+
+    layout = "embedded"     : Fig. 2 of the paper. 4-QAM data in rows 0..MD-1, one pilot at (LP, KP),
+                              all other guard cells 0.
+             "two_pilots"   : as "embedded", with a second pilot of the same power at (LP, KP2).
+             "superimposed" : data-aided setup of [16]. 4-QAM data on every cell, no guard cells,
+                              pilot added on top of the data at (LP, KP).
+    """
+    rows = M if layout == "superimposed" else MD
+    idx = rng.integers(0, 4, (B, rows, N))     # random symbol indices
     X = np.zeros((B, M, N), complex)
-    X[:, :MD, :] = QAM[idx]                    # data rows
-    X[:, LP, KP] = xp                          # pilot; all other guard cells stay 0
+    X[:, :rows, :] = QAM[idx]                  # data
+    X[:, LP, KP] += xp                         # pilot
+    if layout == "two_pilots":
+        X[:, LP, KP2] += xp                    # second pilot
     return X, idx
 
 
@@ -40,11 +50,11 @@ def dt_to_dd(Yt):
     return np.fft.fft(Yt, axis=2) / np.sqrt(N)
 
 
-def simulate(B, rng, ch, snr_db, ep_es_db):
+def simulate(B, rng, ch, snr_db, ep_es_db, layout="embedded"):
     """Full link for B frames: build frames, pass through channel, receive."""
     sigma2 = 10 ** (-snr_db / 10)              # noise power (data symbol energy = 1)
     xp = np.sqrt(10 ** (ep_es_db / 10))        # pilot amplitude from Ep/Es
-    X, idx = make_frames(B, rng, xp)
+    X, idx = make_frames(B, rng, xp, layout)
     g = channel_matrix(ch["h"], ch["k"], ch["l"])
     r = apply_channel(dd_to_time(X), g, sigma2, rng)
     Yt = time_to_dt(r)

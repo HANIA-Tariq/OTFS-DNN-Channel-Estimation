@@ -33,3 +33,23 @@ def test_dnn_sizes_match_paper():
 def test_doppler_at_max_speed():
     # 1000 km/h at 3 GHz -> 2778 Hz -> 1.48 Doppler bins
     assert abs(otfs.kmax_from_speed(1000) - 1.4815) < 1e-3
+
+
+def test_omp_recovers_on_grid_channel():
+    # Noiseless channel whose Dopplers lie on the OMP grid: OMP must find it almost exactly
+    rng = np.random.default_rng(3)
+    ch = otfs.random_channels(50, rng, 1.0)
+    ch["k"] = np.round(ch["k"] * 8) / 8                                  # put Doppler on the 1/8 grid
+    S = otfs.simulate(50, rng, ch, snr_db=300, ep_es_db=33)
+    est = otfs.omp_estimate(S["Y"], *otfs.omp_dictionary(S["xp"], 1.5, 1 / 8))
+    assert otfs.nmse(S["g"], otfs.channel_matrix(est["h"], est["k"], est["l"])) < 1e-6
+
+
+def test_pilot_layouts():
+    # Two pilots: two non-zero guard cells; superimposed: data fills every row
+    from otfs.system import make_frames
+    rng = np.random.default_rng(4)
+    X, _ = make_frames(3, rng, 10.0, "two_pilots")
+    assert np.count_nonzero(X[0, otfs.MD:, :]) == 2
+    X, idx = make_frames(3, rng, 10.0, "superimposed")
+    assert idx.shape == (3, otfs.M, otfs.N) and np.count_nonzero(X[0]) == otfs.M * otfs.N
